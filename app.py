@@ -1,56 +1,152 @@
 
 import streamlit as st
 import pandas as pd
-import matplotlib.pyplot as plt
+import numpy as np
 
 from sklearn.model_selection import train_test_split
-from sklearn.tree import DecisionTreeRegressor
-from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.pipeline import Pipeline
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error
 
-
-# --------------------------------
-# 1. WEBSITE SETTINGS
-# --------------------------------
+# ---------------------------------
+# PAGE SETTINGS
+# ---------------------------------
 
 st.set_page_config(
-    page_title="StudyWise AI",
+    page_title="StudyWise AI - CBSE",
     page_icon="📚",
     layout="wide"
 )
 
+st.title("📚 StudyWise AI 🇮🇳")
+st.subheader("CBSE Student Performance Predictor")
 
-# --------------------------------
-# 2. LOAD THE DATASET
-# --------------------------------
+st.write(
+    "Enter your academic information to receive an estimated "
+    "annual examination score."
+)
+
+st.info(
+    "Educational demonstration only: this version uses fictional "
+    "sample data, not real CBSE student records. Predictions are "
+    "not official CBSE results or guaranteed marks."
+)
+
+# ---------------------------------
+# CREATE FICTIONAL SAMPLE DATA
+# ---------------------------------
 
 @st.cache_data
-def load_data():
-    data = pd.read_csv("student-mat.csv", sep=";")
-    return data
+def create_sample_data():
+
+    rng = np.random.default_rng(42)
+    number_of_students = 1500
+
+    classes = rng.choice(
+        ["Class 9", "Class 10", "Class 11", "Class 12"],
+        number_of_students
+    )
+
+    subjects = rng.choice(
+        [
+            "Mathematics",
+            "Science",
+            "English",
+            "Social Science",
+            "Physics",
+            "Chemistry",
+            "Biology",
+            "Accountancy",
+            "Economics",
+            "Computer Science"
+        ],
+        number_of_students
+    )
+
+    study_hours = rng.uniform(0.5, 8, number_of_students)
+    attendance = rng.uniform(50, 100, number_of_students)
+
+    pt1 = rng.uniform(20, 100, number_of_students)
+    pt2 = rng.uniform(20, 100, number_of_students)
+    half_yearly = rng.uniform(20, 100, number_of_students)
+
+    # Fictional target values for demonstration
+    annual_marks = (
+        0.15 * pt1
+        + 0.15 * pt2
+        + 0.70 * half_yearly
+        + 1.2 * (study_hours - 4)
+        + 0.08 * (attendance - 75)
+        + rng.normal(0, 5, number_of_students)
+    )
+
+    annual_marks = np.clip(annual_marks, 0, 100)
+
+    return pd.DataFrame({
+        "class": classes,
+        "subject": subjects,
+        "study_hours": study_hours,
+        "attendance": attendance,
+        "periodic_test_1": pt1,
+        "periodic_test_2": pt2,
+        "half_yearly_marks": half_yearly,
+        "annual_exam_marks": annual_marks
+    })
 
 
-data = load_data()
+data = create_sample_data()
 
-
-# --------------------------------
-# 3. SELECT INPUT AND OUTPUT DATA
-# --------------------------------
+# ---------------------------------
+# TRAIN MACHINE LEARNING MODEL
+# ---------------------------------
 
 features = [
-    "studytime",
-    "failures",
-    "absences",
-    "G1",
-    "G2"
+    "class",
+    "subject",
+    "study_hours",
+    "attendance",
+    "periodic_test_1",
+    "periodic_test_2",
+    "half_yearly_marks"
 ]
 
 X = data[features]
-y = data["G3"]
+y = data["annual_exam_marks"]
 
+categorical_features = ["class", "subject"]
 
-# --------------------------------
-# 4. DIVIDE DATA FOR TRAINING
-# --------------------------------
+numeric_features = [
+    "study_hours",
+    "attendance",
+    "periodic_test_1",
+    "periodic_test_2",
+    "half_yearly_marks"
+]
+
+preprocessor = ColumnTransformer(
+    transformers=[
+        (
+            "categorical",
+            OneHotEncoder(handle_unknown="ignore"),
+            categorical_features
+        ),
+        (
+            "numeric",
+            "passthrough",
+            numeric_features
+        )
+    ]
+)
+
+model = Pipeline(steps=[
+    ("preprocessor", preprocessor),
+    ("regressor", RandomForestRegressor(
+        n_estimators=100,
+        random_state=42
+    ))
+])
 
 X_train, X_test, y_train, y_test = train_test_split(
     X,
@@ -59,261 +155,195 @@ X_train, X_test, y_train, y_test = train_test_split(
     random_state=42
 )
 
+model.fit(X_train, y_train)
 
-# --------------------------------
-# 5. TRAIN THE AI MODEL
-# --------------------------------
+predictions = model.predict(X_test)
+mae = mean_absolute_error(y_test, predictions)
 
-@st.cache_resource
-def train_model(X_train, y_train):
+# ---------------------------------
+# STUDENT INPUT SECTION
+# ---------------------------------
 
-    model = DecisionTreeRegressor(
-        max_depth=4,
-        random_state=42
+st.header("Enter Your Academic Details")
+
+col1, col2 = st.columns(2)
+
+with col1:
+
+    selected_class = st.selectbox(
+        "Select your class",
+        ["Class 9", "Class 10", "Class 11", "Class 12"]
     )
 
-    model.fit(X_train, y_train)
+    selected_subject = st.selectbox(
+        "Select your subject",
+        [
+            "Mathematics",
+            "Science",
+            "English",
+            "Social Science",
+            "Physics",
+            "Chemistry",
+            "Biology",
+            "Accountancy",
+            "Economics",
+            "Computer Science"
+        ]
+    )
 
-    return model
+    study_hours = st.slider(
+        "Daily study hours",
+        0.0,
+        12.0,
+        3.0,
+        0.5
+    )
 
+    attendance = st.slider(
+        "Attendance percentage",
+        0,
+        100,
+        85
+    )
 
-model = train_model(X_train, y_train)
+with col2:
 
+    pt1 = st.number_input(
+        "Periodic Test 1 marks (out of 100)",
+        min_value=0,
+        max_value=100,
+        value=60
+    )
 
-# --------------------------------
-# 6. WEBSITE TITLE
-# --------------------------------
+    pt2 = st.number_input(
+        "Periodic Test 2 marks (out of 100)",
+        min_value=0,
+        max_value=100,
+        value=65
+    )
 
-st.title("📚 StudyWise AI")
+    half_yearly = st.number_input(
+        "Half-yearly examination marks (out of 100)",
+        min_value=0,
+        max_value=100,
+        value=70
+    )
 
-st.subheader(
-    "Student Academic Performance Predictor"
+# ---------------------------------
+# PREDICTION
+# ---------------------------------
+
+if st.button("Predict My Annual Marks", type="primary"):
+
+    student_data = pd.DataFrame([{
+        "class": selected_class,
+        "subject": selected_subject,
+        "study_hours": study_hours,
+        "attendance": attendance,
+        "periodic_test_1": pt1,
+        "periodic_test_2": pt2,
+        "half_yearly_marks": half_yearly
+    }])
+
+    predicted_marks = model.predict(student_data)[0]
+
+    predicted_marks = np.clip(predicted_marks, 0, 100)
+
+    st.success("Your estimated result is ready!")
+
+    st.metric(
+        "Estimated Annual Examination Marks",
+        f"{predicted_marks:.1f} / 100"
+    )
+
+    if predicted_marks >= 90:
+        st.write("Excellent! Keep maintaining your learning habits.")
+
+    elif predicted_marks >= 75:
+        st.write("Good progress! Keep practising regularly.")
+
+    elif predicted_marks >= 50:
+        st.write("You are making progress. Revise topics and practise more.")
+
+    else:
+        st.write("Focus on understanding concepts and seek support when needed.")
+
+    st.caption(
+        "This is a model-generated estimate from fictional sample data. "
+        "It is not a reliable forecast of an actual student's CBSE result."
+    )
+
+# ---------------------------------
+# MODEL INFORMATION
+# ---------------------------------
+
+st.divider()
+
+st.header("About the Machine Learning Model")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.metric("Fictional training records", len(data))
+
+with col2:
+    st.metric("Mean Absolute Error", f"{mae:.2f} marks")
+
+st.write(
+    "Algorithm used: Random Forest Regression."
 )
 
 st.write(
-    "StudyWise AI analyses academic information "
-    "and estimates student performance using "
-    "a Machine Learning model."
+    "The model is trained on fictional demonstration records. "
+    "Its evaluation score measures performance on a held-out portion "
+    "of those same fictional records, not on real CBSE students."
 )
 
-st.divider()
+# ---------------------------------
+# SAMPLE DATA VISUALISATION
+# ---------------------------------
 
+st.header("Sample Data Analysis")
 
-# --------------------------------
-# 7. STUDENT INPUT SECTION
-# --------------------------------
+fig = None
 
-st.sidebar.title("Student Information")
-
-st.sidebar.write(
-    "Enter the student's academic details."
-)
-
-studytime = st.sidebar.slider(
-    "Weekly Study Time",
-    1, 4, 2
-)
-
-failures = st.sidebar.slider(
-    "Previous Class Failures",
-    0, 4, 0
-)
-
-absences = st.sidebar.slider(
-    "Number of Absences",
-    0, 30, 5
-)
-
-G1 = st.sidebar.slider(
-    "First Period Grade",
-    0, 20, 10
-)
-
-G2 = st.sidebar.slider(
-    "Second Period Grade",
-    0, 20, 10
-)
-
-
-# --------------------------------
-# 8. PREDICTION SYSTEM
-# --------------------------------
-
-st.header("Student Performance Prediction")
-
-if st.button("Predict Performance"):
-
-    input_data = pd.DataFrame(
-        [[studytime, failures, absences, G1, G2]],
-        columns=features
-    )
-
-    prediction = model.predict(input_data)[0]
-
-    st.success("Prediction generated!")
-
-    st.metric(
-        "Estimated Final Grade",
-        f"{prediction:.2f} / 20"
-    )
-
-    st.subheader("Study Suggestions")
-
-    if studytime <= 2:
-        st.write(
-            "• Try developing a regular study routine."
-        )
-
-    if absences >= 10:
-        st.write(
-            "• Review the lessons missed during absences."
-        )
-
-    if failures > 0:
-        st.write(
-            "• Focus on strengthening difficult topics."
-        )
-
-    if G1 < 10 or G2 < 10:
-        st.write(
-            "• Revise topics where previous grades were lower."
-        )
-
-    st.caption(
-        "This is an educational estimate, not a guaranteed result."
-    )
-
-
-# --------------------------------
-# 9. DATASET ANALYSIS
-# --------------------------------
-
-st.divider()
-
-st.header("Dataset Analysis")
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric(
-    "Total Students",
-    len(data)
-)
-
-col2.metric(
-    "Average Final Grade",
-    round(data["G3"].mean(), 2)
-)
-
-col3.metric(
-    "Highest Final Grade",
-    data["G3"].max()
-)
-
-
-# --------------------------------
-# 10. GRADE DISTRIBUTION GRAPH
-# --------------------------------
-
-st.subheader("Student Grade Distribution")
+import matplotlib.pyplot as plt
 
 fig, ax = plt.subplots()
 
 ax.hist(
-    data["G3"],
-    bins=10,
-    edgecolor="black"
+    data["annual_exam_marks"],
+    bins=20
 )
 
-ax.set_xlabel("Final Grade")
-ax.set_ylabel("Number of Students")
-ax.set_title("Distribution of Final Grades")
+ax.set_title("Distribution of Fictional Annual Marks")
+ax.set_xlabel("Annual marks")
+ax.set_ylabel("Number of sample records")
 
 st.pyplot(fig)
 
-plt.close(fig)
+st.subheader("Sample Records")
+st.dataframe(data.head(10), use_container_width=True)
 
-
-# --------------------------------
-# 11. STUDY TIME ANALYSIS
-# --------------------------------
-
-st.subheader("Study Time vs Average Final Grade")
-
-study_analysis = data.groupby(
-    "studytime"
-)["G3"].mean()
-
-st.bar_chart(study_analysis)
-
-
-# --------------------------------
-# 12. MODEL EVALUATION
-# --------------------------------
-
-predictions = model.predict(X_test)
-
-mae = mean_absolute_error(
-    y_test,
-    predictions
+st.caption(
+    "All records displayed in this demonstration are artificially generated."
 )
 
-r2 = r2_score(
-    y_test,
-    predictions
-)
-
-st.divider()
-
-st.header("AI Model Evaluation")
-
-col1, col2 = st.columns(2)
-
-col1.metric(
-    "Mean Absolute Error",
-    round(mae, 2)
-)
-
-col2.metric(
-    "R2 Score",
-    round(r2, 3)
-)
-
-st.write(
-    "Mean Absolute Error measures the average "
-    "difference between actual and predicted grades."
-)
-
-st.write(
-    "R2 indicates how well the model explains "
-    "variation in the test data."
-)
-
-
-# --------------------------------
-# 13. ABOUT THE PROJECT
-# --------------------------------
+# ---------------------------------
+# ABOUT
+# ---------------------------------
 
 st.divider()
 
 st.header("About StudyWise AI")
 
 st.write("""
-StudyWise AI is a Class XII Artificial Intelligence
-project developed using Python.
+StudyWise AI is a school-level Artificial Intelligence project
+designed around an Indian school and CBSE-oriented context.
 
-It uses Pandas for data analysis and
-Decision Tree Regression for Machine Learning.
+It demonstrates how student assessment information can be used
+as input to a machine learning model.
 
-The project demonstrates how academic data
-can be analysed to understand performance patterns.
+The current demonstration uses fictional data. It must not be
+used to make real academic decisions or to label students.
 """)
-
-st.info(
-    "The dataset represents students from Portuguese schools. "
-    "It does not represent CBSE students, so predictions "
-    "must not be treated as CBSE examination predictions."
-)
-
-st.caption(
-    "StudyWise AI | Class XII | Artificial Intelligence"
-)
